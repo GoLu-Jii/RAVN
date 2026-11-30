@@ -1,6 +1,6 @@
 # RAVN Intelligence Desk — Scope and Architecture
 
-> **Status (November 2026):** Company Scout is connected to a LangChain agent and is being simplified to three read-only tools: weekly YouTube videos, YouTube transcripts, and webpage reading. Intelligence Desk editorial roles and the complete multi-agent workflow remain future work.
+> **Status (November 2026):** Company Scout and Ecosystem Researcher are implemented as separately triggered agents. The combined run and Research Analyst are not implemented yet.
 >
 > **Budget:** No paid source access or paid research infrastructure. Free sources can still have quota, availability, and deployment limits.
 
@@ -48,23 +48,24 @@ Instagram and X are excluded from Company Scout because free access is unreliabl
 
 Video discovery uses the YouTube Data API and `YOUTUBE_API_KEY`. The transcript package is free but unofficial; transcripts can be absent, blocked, or unavailable from cloud-hosted IP addresses. No paid proxy is used. A transcript failure does not fail the whole Scout run.
 
-## 4. Later Intelligence Desk roles
+## 4. Research Analyst (next agent)
 
 | Role | Responsibility |
 |---|---|
-| Ecosystem Researcher | Find relevant external technology context for current-week leads or signals. |
-| Intelligence Editor | Select and organize backend and research findings into a briefing draft. |
-| Fact-Checker and Critic | Check claims, dates, attribution, citations, and clarity before publication. |
+| Research Analyst | Consume Company Scout and Ecosystem Researcher results; verify research, filter noise, connect developments, resolve contradictions, consolidate evidence, and generate headlines for a company-wise weekly briefing. |
 
-These later roles may be coordinated with LangGraph when their workflows are ready. Do not add extra agents or orchestration modules before they have actual work to perform.
+This is the next planned agent, based on the current workflow plan. It is not implemented yet and has no publishing workflow.
 
 ## 5. Run and publication behavior
 
-- `POST /api/targets/{id}/intelligence/run` starts a target-scoped Scout run for the last fully closed week.
-- `GET /api/targets/{id}/intelligence/runs/{run_id}` returns its status and result.
+- `POST /api/targets/{id}/intelligence/company-scout/run` starts only Company Scout for the last fully closed week.
+- `POST /api/targets/{id}/intelligence/ecosystem/run` starts only Ecosystem Researcher for the same default week, using that week's current Weekly Leads and Detected Signals. It does not receive Company Scout findings.
+- `GET /api/targets/{id}/intelligence/runs/{run_id}` returns the selected agent's status and result. Each run record belongs to one agent.
 - `GET /api/targets/{id}/briefings` returns published briefings only. A Scout run does not publish a briefing.
 - If no successful Weekly Lead run exists for the week, Scout may still run without leads and should report that context gap. A successful run with zero leads is valid empty context.
-- Run results preserve the Scout's answer and include a compact tool trace plus non-blocking date and citation review hints. Review hints do not reject findings or fail a run.
+- Ecosystem Researcher uses the same lead-context behavior and also receives current signals when a successful/no-signals Signal Detector run exists. Missing lead or signal data is passed as an unavailable context with an empty list.
+- The agents are intentionally separate for demo runs to avoid spending model calls on an agent that is not being evaluated. A combined endpoint may be added after both are ready to run together.
+- Each run preserves that agent's answer and includes a compact tool trace plus non-blocking date and citation review hints. Review hints do not reject findings or fail a run.
 - Scout uses OpenRouter only, with three ordered free model choices for tool-capable requests. Other RAVN agents may continue using their existing provider setup.
 
 ## 6. Success criteria

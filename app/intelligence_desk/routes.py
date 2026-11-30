@@ -1,4 +1,4 @@
-"""Owner-scoped Company Scout run and published briefing endpoints."""
+"""Owner-scoped, individually triggered Intelligence Desk runs and briefings."""
 
 import json
 from datetime import date, datetime, timedelta, timezone
@@ -12,9 +12,15 @@ from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.db.database import SessionLocal, get_db
 from app.intelligence_desk.agents.company_scout import run_company_scout
+from app.intelligence_desk.agents.ecosystem_agent import run_ecosystem_researcher
 from app.intelligence_desk.models import IntelligenceBriefing, IntelligenceRun
 from app.targets.models import Target
-from app.weekly.models import WeeklyLead, WeeklyLeadRun
+from app.weekly.models import (
+    DetectedSignal,
+    SignalDetectionRun,
+    WeeklyLead,
+    WeeklyLeadRun,
+)
 from app.weekly.windows import last_closed_week, require_monday
 
 
@@ -168,109 +174,228 @@ def _execution_result(agent_state: dict, week_start: date | None = None, week_en
     }
 
 
-def _execute_run(run_id: int, target_id: int, company_name: str, website_url: str,
-                 week_start: date, week_end: date, weekly_leads: list[dict],
-                 lead_context_status: str) -> None:
+def _execute_agent_run(
+    run_id: int,
+    target_id: int,
+    agent_name: str,
+    agent_input: dict,
+    week_start: date,
+    week_end: date,
+) -> None:
     db = SessionLocal()
     try:
         run = db.query(IntelligenceRun).filter_by(id=run_id, target_id=target_id).first()
         if run is None:
             return
         run.status = "running"
+        run.result = {agent_name: {"status": "running", "result": None, "error": None}}
         run.started_at = datetime.now(timezone.utc)
         db.commit()
     finally:
         db.close()
 
     try:
-        state = run_company_scout(
-            target_id=target_id,
-            company_name=company_name,
-            website_url=website_url,
-            week_start=week_start.isoformat(),
-            week_end=week_end.isoformat(),
-            weekly_leads=weekly_leads,
-            lead_context_status=lead_context_status,
-        )
-        result = _execution_result(state, week_start, week_end)
-        db = SessionLocal()
-        try:
-            run = db.query(IntelligenceRun).filter_by(id=run_id, target_id=target_id).first()
-            if run is not None:
-                run.status = "succeeded"
-                run.result = result
-                run.finished_at = datetime.now(timezone.utc)
-                db.commit()
-        finally:
-            db.close()
+        if agent_name == "company_scout":
+            agent_state = run_company_scout(**agent_input)
+        elif agent_name == "ecosystem_researcher":
+            agent_state = run_ecosystem_researcher(**agent_input)
+        else:
+            raise ValueError(f"Unsupported intelligence agent: {agent_name}")
+        agent_result = {
+            "status": "succeeded",
+            "result": _execution_result(agent_state, week_start, week_end),
+            "error": None,
+        }
     except Exception as exc:
-        db = SessionLocal()
-        try:
-            run = db.query(IntelligenceRun).filter_by(id=run_id, target_id=target_id).first()
-            if run is not None:
-                run.status = "failed"
-                run.error = f"{type(exc).__name__}: {exc}"[:4000]
-                run.finished_at = datetime.now(timezone.utc)
-                db.commit()
-        finally:
-            db.close()
+        agent_result = {
+            "status": "failed",
+            "result": None,
+            "error": f"{type(exc).__name__}: {exc}"[:4000],
+        }
+
+    db = SessionLocal()
+    try:
+        run = db.query(IntelligenceRun).filter_by(id=run_id, target_id=target_id).first()
+        if run is not None:
+            run.result = {agent_name: agent_result}
+            run.status = agent_result["status"]
+            run.error = agent_result["error"]
+            run.finished_at = datetime.now(timezone.utc)
+            db.commit()
+    finally:
+        db.close()
 
 
-@router.post("/intelligence/run", status_code=status.HTTP_202_ACCEPTED,
-             summary="Start a Company Scout intelligence run")
-def start_intelligence_run(
+def _execute_company_scout_run(
+    run_id: int,
     target_id: int,
-    background_tasks: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    target = _owned_target(db, target_id, current_user.id)
-    if target.status != "ready":
-        raise HTTPException(status_code=409, detail="Target Kundali must be ready before intelligence research")
+    company_name: str,
+    website_url: str,
+    week_start: date,
+    week_end: date,
+    weekly_leads: list[dict],
+    lead_context_status: str,
+) -> None:
+    _execute_agent_run(
+        run_id,
+        target_id,
+        "company_scout",
+        {
+            "target_id": target_id,
+            "company_name": company_name,
+            "website_url": website_url,
+            "week_start": week_start.isoformat(),
+            "week_end": week_end.isoformat(),
+            "weekly_leads": weekly_leads,
+            "lead_context_status": lead_context_status,
+        },
+        week_start,
+        week_end,
+    )
 
-    week_start = last_closed_week()
-    require_monday(week_start)
-    week_end = week_start + timedelta(days=6)
 
+def _execute_ecosystem_run(
+    run_id: int,
+    target_id: int,
+    week_start: date,
+    week_end: date,
+    weekly_leads: list[dict],
+    lead_context_status: str,
+    signals: list[dict],
+    signal_context_status: str,
+) -> None:
+    _execute_agent_run(
+        run_id,
+        target_id,
+        "ecosystem_researcher",
+        {
+            "week_start": week_start.isoformat(),
+            "week_end": week_end.isoformat(),
+            "weekly_leads": weekly_leads,
+            "signals": signals,
+            "lead_context_status": lead_context_status,
+            "signal_context_status": signal_context_status,
+        },
+        week_start,
+        week_end,
+    )
+
+
+def _weekly_lead_context(db: Session, target_id: int, week_start: date) -> tuple[list[dict], str]:
     lead_run = db.query(WeeklyLeadRun).filter_by(
         target_id=target_id, week_start_date=week_start, is_current=True
     ).first()
-    weekly_leads = []
-    lead_context_status = "unavailable"
-    if lead_run is not None and lead_run.status in {"succeeded", "no_events"}:
-        lead_context_status = "available"
-        lead_rows = db.query(WeeklyLead).filter_by(run_id=lead_run.id).order_by(
-            WeeklyLead.lead_index.asc()
-        ).all()
-        weekly_leads = [{
-            "id": item.id,
-            "description": item.description,
-            "source_event_ids": item.source_event_ids,
-        } for item in lead_rows]
+    if lead_run is None or lead_run.status not in {"succeeded", "no_events"}:
+        return [], "unavailable"
 
+    lead_rows = db.query(WeeklyLead).filter_by(run_id=lead_run.id).order_by(
+        WeeklyLead.lead_index.asc()
+    ).all()
+    return [{
+        "id": item.id,
+        "description": item.description,
+        "source_event_ids": item.source_event_ids,
+    } for item in lead_rows], "available"
+
+
+def _signal_context(db: Session, target_id: int, week_start: date) -> tuple[list[dict], str]:
+    signal_run = db.query(SignalDetectionRun).filter_by(
+        target_id=target_id, week_start_date=week_start, is_current=True
+    ).first()
+    if signal_run is None or signal_run.status not in {"succeeded", "no_signals"}:
+        return [], "unavailable"
+
+    signal_rows = db.query(DetectedSignal).filter_by(run_id=signal_run.id).order_by(
+        DetectedSignal.signal_index.asc()
+    ).all()
+    return [{
+        "id": item.id,
+        "title": item.title,
+        "description": item.description,
+        "signal_types": item.signal_types,
+        "confidence": item.confidence,
+        "confidence_rationale": item.confidence_rationale,
+        "current_lead_ids": item.current_lead_ids,
+        "historical_lead_ids": item.historical_lead_ids,
+    } for item in signal_rows], "available"
+
+
+def _queue_agent_run(
+    db: Session,
+    background_tasks: BackgroundTasks,
+    target: Target,
+    agent_name: str,
+    week_start: date,
+    week_end: date,
+    task,
+    task_args: tuple,
+) -> dict:
     run = IntelligenceRun(
-        target_id=target_id,
+        target_id=target.id,
         week_start_date=week_start,
         week_end_date=week_end,
         status="queued",
+        result={agent_name: {"status": "queued", "result": None, "error": None}},
     )
     db.add(run)
     db.commit()
     db.refresh(run)
-    background_tasks.add_task(
-        _execute_run, run.id, target_id, target.name, target.website_url,
-        week_start, week_end, weekly_leads, lead_context_status
-    )
+    background_tasks.add_task(task, run.id, target.id, *task_args)
     return {
         "run_id": run.id,
-        "target_id": target_id,
+        "target_id": target.id,
+        "agent": agent_name,
         "week_start": week_start,
         "week_end": week_end,
         "status": run.status,
     }
 
 
-@router.get("/intelligence/runs/{run_id}", summary="Get Company Scout run status and result")
+def _ready_target_and_week(db: Session, target_id: int, user_id: int) -> tuple[Target, date, date]:
+    target = _owned_target(db, target_id, user_id)
+    if target.status != "ready":
+        raise HTTPException(status_code=409, detail="Target Kundali must be ready before intelligence research")
+    week_start = last_closed_week()
+    require_monday(week_start)
+    return target, week_start, week_start + timedelta(days=6)
+
+
+@router.post("/intelligence/company-scout/run", status_code=status.HTTP_202_ACCEPTED,
+             summary="Start a Company Scout run")
+def start_intelligence_run(
+    target_id: int,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    target, week_start, week_end = _ready_target_and_week(db, target_id, current_user.id)
+    weekly_leads, lead_context_status = _weekly_lead_context(db, target_id, week_start)
+    return _queue_agent_run(
+        db, background_tasks, target, "company_scout", week_start, week_end,
+        _execute_company_scout_run,
+        (target.name, target.website_url, week_start, week_end, weekly_leads, lead_context_status),
+    )
+
+
+@router.post("/intelligence/ecosystem/run", status_code=status.HTTP_202_ACCEPTED,
+             summary="Start an Ecosystem Researcher run")
+def start_ecosystem_run(
+    target_id: int,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    target, week_start, week_end = _ready_target_and_week(db, target_id, current_user.id)
+    weekly_leads, lead_context_status = _weekly_lead_context(db, target_id, week_start)
+    signals, signal_context_status = _signal_context(db, target_id, week_start)
+    return _queue_agent_run(
+        db, background_tasks, target, "ecosystem_researcher", week_start, week_end,
+        _execute_ecosystem_run,
+        (week_start, week_end, weekly_leads, lead_context_status, signals, signal_context_status),
+    )
+
+
+@router.get("/intelligence/runs/{run_id}", summary="Get intelligence run status and agent results")
 def get_intelligence_run(
     target_id: int,
     run_id: int,
@@ -284,6 +409,7 @@ def get_intelligence_run(
     return {
         "run_id": run.id,
         "target_id": run.target_id,
+        "agent": next(iter(run.result), None) if isinstance(run.result, dict) else None,
         "week_start": run.week_start_date,
         "week_end": run.week_end_date,
         "status": run.status,
