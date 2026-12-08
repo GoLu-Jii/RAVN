@@ -1,6 +1,6 @@
 # RAVN System Design
 
-This document describes the implemented backend architecture, data model, and runtime flows in this repository. It reflects both detector stages; the UI, narrator, and PDF capabilities remain future work.
+This document describes the implemented backend architecture, data model, and runtime flows in this repository. It reflects both detector stages and the manual Intelligence Desk Compilation Engine; the Critic, UI, and PDF capabilities remain future work.
 
 ## 1. System at a glance
 
@@ -431,7 +431,7 @@ Target-specific endpoints require bearer authentication and enforce ownership. T
 - **LLM output is not treated as ground truth.** Weekly lead and Signal Detector citations are validated against the exact selected lead sets.
 - **Weekly lead embeddings are separate from daily event embeddings.** The active weekly flow embeds only returned lead descriptions and does not retrieve historical events.
 - **Signal retrieval is candidate evidence only.** Similarity does not prove a relationship; the Signal Detector LLM may reject retrieved history and must cite only supplied current/historical lead IDs.
-- **Planned modules are not active pipeline stages.** `app/weekly/narrator/` files are empty placeholders; the weekly narrator and `app/export/pdf.py`/PDF export are not implemented. There is no frontend/dashboard implementation in the repository described by the project status.
+- **Planned modules are not active pipeline stages.** `app/weekly/narrator/` files are empty placeholders; the Critic and `app/export/pdf.py`/PDF export are not implemented. The manual Intelligence Desk Compilation Engine is implemented, but no Critic approval, publication, or frontend/dashboard workflow exists.
 - **Failures remain inspectable.** Daily source failures are recorded independently in summaries. Weekly failures are recorded as attempts, with retryability used by scheduled retry logic.
 
 ## 7. Useful code entry points

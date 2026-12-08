@@ -129,3 +129,45 @@ The current repository contains an empty `app/intelligence_desk/agents/ecosystem
 - The combined one-call flow is deferred until both agents are ready to run together.
 - The attached workflow image defines the next planned agent as **Research Analyst**, which will consume both agents' outputs, verify research, filter noise, connect developments, resolve contradictions, and consolidate evidence into headlines, developments, context, and sources for a company-wise weekly briefing. This is planning only; no Research Analyst or publishing code was added.
 - Tests were not run for this API change.
+
+## 2026-11-30 — Compilation Engine and Critic design
+
+**Status: Design agreed; implementation has not started.** This design supersedes the single Research Analyst / LangGraph narrator plan above. Company Scout and Ecosystem Researcher remain separate, unchanged components. Company Scout currently researches the supplied website and YouTube; Instagram and X are excluded.
+
+### Compilation Engine
+
+- It receives the stored Company Scout output, Ecosystem Researcher output, and matching Signal Detector output for the same target and reporting week. Existing Scout/Ecosystem content is passed through as stored, whether JSON, Markdown, or natural language; this stage does not require changes to their prompts or result formats.
+- Python retrieves the selected runs and assembles target, week, run IDs, coverage/execution status, and an evidence index. It does not semantically interpret or rewrite the research. Signal lead references can be resolved to their existing lead/event records.
+- Application-assigned evidence IDs are included in the input. The LLM may cite those IDs but must not make up IDs or run metadata. Original URLs and dates are retained in the evidence index where available.
+- One LLM call, without external research tools, performs aggregation, correlation, deduplication, prioritization, contextualization, and story composition.
+- Proposed output is a weekly overview, prioritized stories, and coverage gaps. Proposed story fields are headline, summary, body, category, optional historical/global context, and evidence references. The exact output schema remains open.
+- The strict structured-output contract applies only to this stage. Preserve the raw model response and attempt recovery of malformed structured output. Minor parsing/reference problems should not cause otherwise usable stories to be silently discarded. This is structural handling, not factual verification.
+- Save a draft and execution history; do not publish directly. Exact endpoint and storage mapping remain open.
+
+### Critic
+
+- A separate later stage reviews the draft against the supplied evidence index for unsupported claims, citation problems, contradictions, and editorial quality.
+- It does not perform new research or publish. The revision procedure has not been decided.
+
+No Compilation Engine, Critic, evidence-index builder, output-recovery logic, or publishing workflow was implemented in this update. No tests were run because this was a documentation-only design update.
+
+## 2026-11-30 — Compilation Engine implementation
+
+**Status: Compilation Engine implemented for manual draft generation; Critic and publishing remain planned.** The earlier entry records the design state before implementation later on the same date.
+
+- Added `app/intelligence_desk/compilation/` with a request/output schema, prompt, same-target/week context builder, Gemini client, response recovery/validation, and background persistence.
+- Added owner-scoped `POST /api/targets/{target_id}/intelligence/compilation/run`. The caller can provide a Monday `week_start` and exact run IDs for Company Scout, Ecosystem Researcher, and Signal Detector. At least one run ID is required; omitted or failed inputs are represented as coverage gaps when another selected input is usable.
+- Compilation is currently being tested through OpenRouter with `OPENROUTER_API_KEY` and `nvidia/nemotron-3-ultra-550b-a55b:free`. Its JSON schema is included in the prompt and the result is validated by RAVN; the agent has no research tools.
+- Existing Scout/Ecosystem outputs are passed through as stored. The context builder adds target/week/run information, tool-trace source records, application-assigned evidence IDs, and Signal Detector leads/signals with their source events.
+- The Pydantic response contains `weekly_overview`, `stories`, and `coverage_gaps`. `json-repair` is used only if direct schema parsing fails. Unknown evidence IDs are retained with warnings instead of rejecting stories; raw model text is stored for inspection.
+- Attempts and results use the existing `intelligence_runs` model. The latest draft uses `intelligence_briefings`; already-published briefings are preserved. The shared run endpoint exposes compilation status and result. No database migration was required.
+- No Critic, automatic scheduling, or publishing behavior was added. No tests were run for this implementation.
+
+## 2026-11-30 — Restore one shared Scout/Ecosystem run
+
+**Status: Both research agents now start from one API call and share one `IntelligenceRun` ID.** This supersedes the November 29 demo-only split.
+
+- `POST /api/targets/{target_id}/intelligence/run` starts both agents for the same reporting week. The existing GET run endpoint returns their separate statuses, outputs, traces, and errors under that single run ID.
+- The agents remain independent in result handling: each is attempted even if the other fails, and the overall run is `succeeded`, `partial`, or `failed` based on their outcomes.
+- Compilation now accepts the shared `intelligence_run_id` plus an optional matching `signal_run_id`; it gets the week from the shared run record. The two separate agent POST routes were removed.
+- No schema migration was needed. Tests were not run for this route change.

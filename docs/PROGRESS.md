@@ -314,8 +314,8 @@ Records implementation details that have been written and verified; the final se
 ---
 
 ## Remaining Planned Components
-The Weekly Lead Detector and baseline Signal Detector, their run/output models, scheduler jobs, and owner-scoped APIs are implemented. The narrator, dashboard, PDF export, full target deletion, and full-history reset for same-ID Kundali rebuilds remain planned.
-- LangGraph weekly narrator
+The Weekly Lead Detector and baseline Signal Detector, their run/output models, scheduler jobs, and owner-scoped APIs are implemented. The Intelligence Desk Compilation Engine is implemented as a manual draft-generation stage. The Critic, dashboard, PDF export, full target deletion, and full-history reset for same-ID Kundali rebuilds remain planned.
+- Intelligence Desk Critic
 - PDF export
 - Dashboard and full target deletion
 
@@ -351,3 +351,31 @@ Final offline verification passed: 190 tests passed, 2 opt-in tests skipped, and
 ## Title-free weekly leads and output prioritization — 2026-11-15
 
 The active Weekly Lead Detector now returns leads as descriptions plus source-event IDs, with no separate title. Lead descriptions alone are embedded and supplied to the Signal Detector. The system prompt prioritizes business-significant leads and asks the configured model to return fewer complete items rather than truncate when output tokens are limited; this remains best-effort. Migration `c72f8a0b91de` drops the persisted `weekly_leads.title` column, and `e36bbec8d214` merges the weekly-lead and signal-storage Alembic heads. The migration has not been applied to a live database. Full offline verification passed: 198 tests passed, 2 skipped, and 29 subtests passed.
+
+## Intelligence Desk design update — 2026-11-30
+
+Company Scout and Ecosystem Researcher remain separately triggered and unchanged. The planned Compilation Engine will receive their stored outputs and the matching Signal Detector output for the same target/week. Python will retrieve the exact runs, attach run/coverage metadata, and provide application-assigned evidence references; it will not semantically interpret or rewrite the Scout/Ecosystem outputs.
+
+The Compilation Engine is one LLM-powered editorial stage with no research tools. It will aggregate, correlate, deduplicate, prioritize, contextualize, and write independent stories. Its proposed output has a weekly overview, prioritized stories, and coverage gaps; the exact story schema remains open. Output recovery belongs at this boundary: retain the raw model response, attempt recovery of malformed structured output, and avoid discarding usable stories for minor format/reference errors.
+
+A separate Critic is planned to review the compilation draft against its evidence index. Neither stage is implemented, and neither publishes directly. The earlier single Research Analyst / LangGraph narrator concept is superseded by this design. Instagram and X are excluded from Company Scout; its current sources are the target website and YouTube.
+
+## Compilation Engine implementation — 2026-11-30
+
+Implemented the manual Compilation Engine using the agreed design. `POST /api/targets/{target_id}/intelligence/compilation/run` accepts a Monday week and selected Company Scout, Ecosystem Researcher, and Signal Detector run IDs. Python verifies ownership-by-target and week alignment, assembles the saved outputs and evidence index, and allows partial input when at least one selected source is usable. One Gemini 4 Hydrogen call uses `GEMINI_API_KEY_02` and Pydantic structured output. Malformed output is passed through `json-repair`; unknown evidence references are kept and reported as warnings. The run stores its raw model text, output, coverage, input IDs, and evidence index. A draft is saved to the existing `intelligence_briefings` table, while published rows are left unchanged. No migration was needed. The Critic, scheduled compilation, and publication workflow remain unimplemented. Tests were not run for this implementation.
+
+## Combined Company Scout and Ecosystem run — 2026-11-30
+
+Restored the single Intelligence Desk trigger at `POST /api/targets/{target_id}/intelligence/run`. It creates one `intelligence_runs` row; Company Scout and Ecosystem Researcher keep separate statuses/results nested under that shared run ID and are both attempted even if one fails. The existing GET run endpoint retrieves both. Compilation now takes that shared `intelligence_run_id` and an optional matching Signal Detector run ID, using the reporting week stored on the shared run. Removed the two separate agent POST routes. No migration was needed. Advanced the active PostgreSQL run sequence so the next inserted run uses ID 17; subsequent IDs increment normally. Tests were not run for this change.
+
+## Separate Compilation Engine result endpoint - 2026-12-07
+
+Added `GET /api/targets/{target_id}/intelligence/compilation/runs/{run_id}` for compilation attempts. It returns queued/running/succeeded/failed status and the draft or error, along with input run IDs and available execution details. `GET /api/targets/{target_id}/intelligence/runs/{run_id}` now serves combined Company Scout and Ecosystem Researcher runs only. Both endpoints use the existing `intelligence_runs` table; no migration was needed. Tests were not run for this change.
+
+## Compilation model fallback - 2026-12-08
+
+Changed the Compilation Engine model order to `gemini-3.8-flash`, then `gemini-3.5-flash-lite` if the first call fails. Both calls retain the existing Gemini API key and structured-output schema. Tests were not run for this change.
+
+## OpenRouter Nemotron compilation test - 2026-12-08
+
+Switched the Compilation Engine test client to OpenRouter's `nvidia/nemotron-3-ultra-550b-a55b:free` model using `OPENROUTER_API_KEY`. The provider connection was smoke-tested with synthetic content and returned JSON. The saved target compilation context has not yet been sent or run through this provider.

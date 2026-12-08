@@ -106,7 +106,7 @@ An empty week still reaches the LLM and is stored as `{"leads": null}` without l
 
 The Signal Detector runs Monday at 04:00 Asia/Kolkata, after the Weekly Lead Detector. It compares current-week leads and their vectors with the target's Kundali baseline and up to three similar leads per current lead from the previous 12 weeks. It validates signal types and lead citations, and stores signal attempts and outputs separately from weekly leads. Empty current weeks are still sent to the LLM with empty current/history lists. The stage waits at 30-minute intervals for up to three checks for weekly completion; a first retryable weekly failure may receive one retry.
 
-The LangGraph narrator, dashboard, and PDF export remain planned.
+The manual Intelligence Desk Compilation Engine is implemented as a single LLM-powered editorial stage over existing Scout, Ecosystem Researcher, and Signal Detector outputs. The Critic, dashboard, and PDF export remain planned; the initial compiler has no LangGraph workflow or publication flow.
 
 ---
 ## 7. Summary of Confirmed Product Decisions

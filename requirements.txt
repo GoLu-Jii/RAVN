@@ -18,6 +18,8 @@ APScheduler==3.11.3
 
 # LLM
 groq
+google-genai
+json-repair
 
 # Scraping / fetching
 httpx

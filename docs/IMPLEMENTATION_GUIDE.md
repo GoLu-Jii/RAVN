@@ -1,6 +1,6 @@
 # RAVN — Implementation Guide
 
-This guide describes the current backend implementation. The Weekly Lead Detector and baseline Signal Detector are implemented; the frontend/dashboard, LangGraph narrator, and PDF export remain planned.
+This guide describes the current backend implementation. The Weekly Lead Detector, baseline Signal Detector, and manual Intelligence Desk Compilation Engine are implemented; the Critic, frontend/dashboard, and PDF export remain planned.
 
 ## Repository Structure
 
@@ -160,4 +160,4 @@ Alembic manages schema changes. PostgreSQL is the active cloud database configur
 
 Run the offline suite with `python -m unittest discover -s tests -v`; it uses SQLite and fakes and does not call external APIs or download a local embedding model. Optional live Supabase and hosted-model checks are explicitly gated. Use `python -m compileall app scripts` for a syntax pass.
 
-The in-process scheduler is not a distributed scheduler, the weekly model may be unavailable or rate-limited on its free tier, historical source dates may be incomplete, semantic embeddings are not topic tags, and the LLM may propose weak correlations that citation verification cannot judge semantically. The planned narrator may improve explanation, but it is not implemented here.
+The in-process scheduler is not a distributed scheduler, the weekly model may be unavailable or rate-limited on its free tier, historical source dates may be incomplete, semantic embeddings are not topic tags, and the LLM may propose weak correlations that citation verification cannot judge semantically. The Compilation Engine combines existing research but does not fact-check it; the separate Critic remains unimplemented. See `docs/agents/INTELLIGENCE_DESK_SCOPE.md` for its current API and output contract.

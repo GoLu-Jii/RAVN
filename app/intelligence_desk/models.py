@@ -1,4 +1,4 @@
-"""Persistence for Company Scout runs and publishable briefings."""
+"""Persistence for Intelligence Desk runs and publishable briefings."""
 
 from datetime import date, datetime
 

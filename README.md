@@ -65,7 +65,7 @@ RAVN keeps source records, not just AI-written summaries. Coverage varies by com
 
 **Follow companies, not duplicate trackers.** The planned public directory will let anyone add a tech company and let others follow the same company. Its monitoring and analysis will be shared; each user will get a feed of the companies they follow.
 
-**A weekly briefing worth reading.** The planned **Intelligence Desk** will combine RAVN's detected signals with additional official-company research and relevant industry context. It will assemble stories, check evidence, and publish source-linked briefings. YouTube and other public channels are potential additions where reliable access is available.
+**A weekly briefing worth reading.** The **Intelligence Desk** builds on RAVN's detected signals. Company Scout researches a target's supplied website and YouTube channel; Ecosystem Researcher looks for related developments across the wider tech industry. One manual run triggers both, stores their independent results under one run ID, and lets the Compilation Engine combine them with the signals into source-linked stories. A separate Critic and publication workflow are still planned; Instagram and X are not part of Company Scout.
 
 The editorial rule is simple: **report what was observed, explain the context, and distinguish facts from interpretation.**
 

@@ -88,24 +88,25 @@ The Signal Detector runs after the weekly lead stage and operates on saved lead 
 - **API:** `POST /targets/{id}/weekly/signals/run`, `GET /targets/{id}/weekly/{week_start}/signals`, and `GET /targets/{id}/weekly/{week_start}/signals/runs` (owner-scoped).
 
 ---
-## 8. Weekly Narrator (Multi-Agent Loop; Planned)
+## 8. Intelligence Desk Compilation Engine (Implemented); Critic (Planned)
 
-- **Trigger:** Signal Detector completes, always
-- **Input:** Candidate signals + their underlying raw event data
-- **Output:** The written executive digest (plain-language explanation of what happened and why it matters)
-- **Process:**
-  - Signal Analyst — selects which candidate signals are genuinely worth reporting
-  - Verifier — independently checks each against raw underlying data, looking for disconfirming evidence; can reject/downgrade and send back to Analyst
-  - Writer — drafts the plain-language narrative from verified signals only (or the low-activity summary)
-  - Critic — checks the draft against verified facts for overstatement; can send back to Writer with notes
-- **Feeds:** Finalized digest → Event Store, PDF Exporter, Dashboard
+- **Agent trigger:** `POST /api/targets/{target_id}/intelligence/run` runs Company Scout and Ecosystem Researcher in one background run. Both results have separate statuses and outputs under the same run ID; one agent failure does not stop the other.
+- **Input:** The combined Intelligence Desk run ID and an optional Signal Detector run ID for the same target and week. Compilation can proceed with partial agent results; unavailable or failed inputs appear as coverage gaps if at least one usable output remains.
+- **Input builder:** Python retrieves the runs, preserves the existing Scout/Ecosystem outputs as stored, attaches execution/coverage metadata, and supplies application-assigned evidence IDs. It resolves Signal Detector lead references to their existing lead/event evidence. It does not interpret the research content.
+- **Compilation Engine:** Manual `POST /api/targets/{target_id}/intelligence/compilation/run`. A Gemini call, without web-search tools, aggregates, correlates, deduplicates, prioritizes, contextualizes, and writes independent stories. Pydantic structured output contains a weekly overview, stories, and coverage gaps.
+- **Input assembly:** The caller supplies the combined `intelligence_run_id` and optionally `signal_run_id`. Python uses the week stored on the combined run, preserves upstream Scout/Ecosystem outputs, adds coverage status and application-assigned evidence IDs, and resolves Signal Detector references to leads/events.
+- **Output recovery:** The strict output contract applies only to compilation; upstream outputs are unchanged. The raw response is retained; `json-repair` is a fallback for malformed output. Unknown evidence references are reported as warnings, without discarding the stories.
+- **Model/configuration:** Compilation test uses OpenRouter with `OPENROUTER_API_KEY` and `nvidia/nemotron-3-ultra-550b-a55b:free`. The JSON schema is included in the prompt because this model does not accept OpenRouter `response_format`; parsed output is still validated and repaired by RAVN. Uses `openai` and `json-repair` packages.
+- **Critic:** A separate planned review receives the draft and evidence index, assesses support, contradictions, citations, and editorial quality, and does not research or publish. Revision behavior remains undecided.
+- **Storage/publication:** Each attempt and raw response are stored in `intelligence_runs`; the latest draft is stored in `intelligence_briefings`. Published briefings are preserved. `GET /api/targets/{target_id}/intelligence/compilation/runs/{run_id}` returns compilation status and its draft or error. `GET /api/targets/{target_id}/intelligence/runs/{run_id}` is for combined Company Scout and Ecosystem Researcher results. The briefings endpoint lists published rows only. There is no Critic or publishing flow yet.
+- **Low-activity week:** An empty stories list with an informative overview and coverage gaps is valid; the system must not invent a story to fill the report.
 
 ---
 
 ## 9. PDF Exporter (Planned)
 
 - **Trigger:** User requests export (on-demand only, not auto-run weekly)
-- **Input:** The written digest from #7
+- **Input:** An approved company briefing after Critic review and a later approval flow are implemented
 - **Output:** A downloadable PDF file
 
 ---
@@ -113,7 +114,7 @@ The Signal Detector runs after the weekly lead stage and operates on saved lead 
 ## 10. Dashboard/UI (Planned)
 
 - **Trigger:** User opens the app
-- **Input:** One-liners from daily collector, full detail from event store (on drilldown), digests from weekly narrator — all scoped to the logged-in user's own targets via Auth Handler
+- **Input:** One-liners from daily collector, full detail from event store (on drilldown), approved company briefings — all scoped to the logged-in user's own targets via Auth Handler
 - **Output:** Nothing downstream — this is the terminal, user-facing display layer
 - **Features:** Shows one-liner daily feed (with drilldown to full raw event detail), target status/Kundali profile, weekly digests, and export action
 
